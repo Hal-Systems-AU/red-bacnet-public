@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.3.1]
+### Fixed
+- `discover_device` reinstated `msg.network`, `msg.lowLimit` and `msg.highLimit` override to discover specific device ranges.
+
 ## [2.3.0]
 ### Added
 - Update production version to match 2.3.0-alpha.1 release

@@ -52,13 +52,18 @@ module.exports = function (RED) {
                     return;
                 }
 
+                // msg properties override the node configuration when provided
+                const network = (msg.network === undefined) ? this.network : msg.network;
+                const lowLimit = (msg.lowLimit === undefined) ? this.lowLimit : msg.lowLimit;
+                const highLimit = (msg.highLimit === undefined) ? this.highLimit : msg.highLimit;
+
                 const task = new DiscoverDeviceJob(
                     this.client,
                     this.#eventEmitter,
                     msg,
-                    this.network,
-                    this.lowLimit,
-                    this.highLimit,
+                    network,
+                    lowLimit,
+                    highLimit,
                     this.whoIsTimeout,
                 );
 
