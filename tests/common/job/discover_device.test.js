@@ -61,6 +61,30 @@ describe(`${DiscoverDeviceJob.name} tests`, () => {
         expect(result).toStrictEqual(discoveredDevices);
     }, 10000);
 
+    test('who is is sent with the provided limits', async () => {
+        const whoIsCalls = [];
+        const originalWhoIs = client.whoIs;
+        client.whoIs = function (...args) {
+            whoIsCalls.push(args);
+            return originalWhoIs.apply(this, args);
+        };
+        const msg = { network };
+        const discoverDeviceJob = new DiscoverDeviceJob(
+            client, eventEmitter, msg, network, 1, 100, whoIsTimeout
+        );
+
+        try {
+            await discoverDeviceJob.onStart();
+            await discoverDeviceJob.execute();
+            await discoverDeviceJob.onStop();
+        } finally {
+            client.whoIs = originalWhoIs;
+        }
+
+        expect(whoIsCalls).toContainEqual([{ net: network, lowLimit: 1, highLimit: 100 }]);
+        expect(result).toStrictEqual([]);
+    }, 10000);
+
     // ---------------------------------- events ----------------------------------
     eventEmitter.on(EVENT_OUTPUT, (msg) => {
         result = msg.payload

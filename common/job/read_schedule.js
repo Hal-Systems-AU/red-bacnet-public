@@ -232,8 +232,8 @@ const readSingleProperty = async (
     client, device, objectId, propertyId, getNextInvokeId = undefined, extraOptions = {}
 ) => {
     const res = await new Promise((resolve, reject) => {
-        /** @type {{maxApdu: any, invokeId?: number, arrayIndex?: number}} */
-        const options = { maxApdu: device.maxApdu, ...extraOptions };
+        /** @type {{invokeId?: number, arrayIndex?: number}} */
+        const options = { ...extraOptions };
         // use the shared invoke id generator so concurrent device reads don't collide
         if (typeof getNextInvokeId === 'function') options.invokeId = getNextInvokeId();
 

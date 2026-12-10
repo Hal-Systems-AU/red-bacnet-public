@@ -1,5 +1,10 @@
 # Changelog
 
+## [2.3.2]
+### Fixed
+- Requests no longer send the device's `maxApdu` as "Max APDU Length Accepted", which produced invalid headers and `Error device/other` on strict devices.
+- `smartReadProperty` batch size clamped to 1476; failed batches skip batching for 30 minutes per device instead of retrying.
+
 ## [2.3.1]
 ### Fixed
 - `discover_device` reinstated `msg.network`, `msg.lowLimit` and `msg.highLimit` override to discover specific device ranges.

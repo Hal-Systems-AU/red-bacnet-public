@@ -105,7 +105,7 @@ module.exports = {
                     this.client.readProperty(addressSet,
                         { type: baEnum.ObjectType.DEVICE, instance: d.deviceId },
                         baEnum.PropertyIdentifier.OBJECT_NAME,
-                        { maxApdu: d.maxApdu },
+                        {},
                         (err, value) => {
                             const deviceInfo = {
                                 deviceId: d.deviceId,

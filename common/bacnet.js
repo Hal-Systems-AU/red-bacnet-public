@@ -22,6 +22,32 @@ function applyInvokeId(options, getNextInvokeId) {
     }
 }
 
+// Max APDU size this client advertises in requests (node-bacstack default OCTETS_1476)
+const MAX_CLIENT_APDU = 1476
+
+// Devices whose read-multiple batching recently failed: key -> expiry timestamp (ms).
+// Avoids repeating a failed batch (and its timeout) on every poll across many devices.
+const BATCH_DISABLE_MS = 30 * 60 * 1000
+const batchDisabledUntil = new Map()
+
+function getBatchKey(device) {
+    return `${device.network ?? ''}|${device.ipAddress ?? ''}|${device.macAddress ?? ''}|${device.deviceId ?? ''}`
+}
+
+function isBatchDisabled(key) {
+    const until = batchDisabledUntil.get(key)
+    if (until == null) return false
+    if (Date.now() >= until) {
+        batchDisabledUntil.delete(key)
+        return false
+    }
+    return true
+}
+
+function disableBatch(key) {
+    batchDisabledUntil.set(key, Date.now() + BATCH_DISABLE_MS)
+}
+
 // ---------------------------------- type def ----------------------------------
 
 /**
@@ -99,7 +125,7 @@ module.exports = {
             }];
 
             return new Promise((resolve, reject) => {
-                const options = { maxApdu: device.maxApdu };
+                const options = {};
                 applyInvokeId(options, getNextInvokeId);
 
                 client.readPropertyMultiple(
@@ -200,14 +226,18 @@ module.exports = {
         let result = [];
         let success = false
 
-        if (readMethod > 0) {
+        // skip batching for devices that recently failed it, to avoid repeating timeouts every poll
+        const batchKey = getBatchKey(device)
+        if (readMethod > 0 && !isBatchDisabled(batchKey)) {
             // calculate batch sizes
             if (device.maxApdu == null) // default batch size if null or undefined
                 batchSizes.add(20);
             else {
                 const perValueBytes = [30] // typical numeric point is 17 byte
+                // the response is also limited by the APDU size we advertise (MAX_CLIENT_APDU)
+                const effectiveApdu = Math.min(device.maxApdu, MAX_CLIENT_APDU)
                 for (let x = 0; x < perValueBytes.length; x++) {
-                    let batchSize = Math.trunc(device.maxApdu / perValueBytes[x])
+                    let batchSize = Math.trunc(effectiveApdu / perValueBytes[x])
                     if (batchSize > 0)
                         batchSizes.add(batchSize)
                 }
@@ -216,31 +246,24 @@ module.exports = {
 
         for (const batchSize of batchSizes) {
             let healthy = true
-            let first = true
             let reqArrBatch
             let batchCount
-            let currBatchSize = batchSize
+            const currBatchSize = batchSize
 
             do { // use current batch size until query failed
                 // get ready for next batch
                 reqArrBatch = []
                 batchCount = 0
 
-                // ensure reqArrBatch at least have one item to query
-                if (first && reqArrIndexNext < reqArr.length) {
-                    reqArrBatch.push(reqArr[reqArrIndexNext])
-                    batchCount += reqArr[reqArrIndexNext].properties.length
-                    reqArrIndexNext++
-                    first = false
-                }
-
-                // add subsequent items until next properties count is > batch size
+                // add items until next properties count is > batch size,
+                // always taking at least one item so a batch is never empty
                 const batchFull = false
                 do {
                     if (reqArrIndexNext >= reqArr.length)
                         break
 
-                    if (batchCount + reqArr[reqArrIndexNext].properties.length > currBatchSize)
+                    if (reqArrBatch.length > 0 &&
+                        batchCount + reqArr[reqArrIndexNext].properties.length > currBatchSize)
                         break
 
                     reqArrBatch.push(reqArr[reqArrIndexNext])
@@ -251,14 +274,9 @@ module.exports = {
                 // read batch block
                 const value = await module.exports.readPropertyMultple(client, device, reqArrBatch, getNextInvokeId)
                     .catch(() => {
-                        // Reduce batch size by half (minimum 1)
-                        currBatchSize = Math.max(1, Math.floor(currBatchSize / 2))
-
-                        // If batch size is too small, mark as unhealthy
-                        if (currBatchSize <= 1) {
-                            healthy = false
-                        }
-
+                        // fail fast: no retry with smaller batches (each retry costs a timeout),
+                        // remember the failure and fall back to single reads for the rest
+                        disableBatch(batchKey)
                         reqArrIndexNext = reqArrIndex
                         healthy = false
                     })
@@ -465,7 +483,7 @@ module.exports = {
         }
 
         return new Promise((resolve, reject) => {
-            const options = { maxApdu: device.maxApdu };
+            const options = {};
             applyInvokeId(options, getNextInvokeId);
 
             client.readProperty(
@@ -513,7 +531,7 @@ module.exports = {
 
         async function readPropertyPart(index) {
             return new Promise((resolve, reject) => {
-                const options = { maxApdu: device.maxApdu, arrayIndex: index };
+                const options = { arrayIndex: index };
                 applyInvokeId(options, getNextInvokeId);
 
                 client.readProperty(
@@ -576,7 +594,7 @@ module.exports = {
         }
 
         return new Promise((resolve, reject) => {
-            const options = { maxApdu: device.maxApdu };
+            const options = {};
             applyInvokeId(options, getNextInvokeId);
 
             client.readPropertyMultiple(
