@@ -6,6 +6,8 @@ Features include:
 - discovering points
 - bulk reading points
 - bulk writing points
+- reading schedules
+- reading priority arrays
 
 ## Installation
 ### Install using Node-RED Palette Manager

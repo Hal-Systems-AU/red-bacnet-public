@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.5.0]
+### Added
+- `read priority array` node: reads the priority array and relinquish default of AO, AV, BO, BV, MSO and MSV points, output as `{ "deviceName.pointName": { "<priority>": value, "rdef": value } }`. A device is no longer read after its first timeout.
+
+### Fixed
+- With concurrent device reads, a device making more than 255 requests could reuse the invoke ID of another device's outstanding request, giving it the wrong value. Invoke IDs are now released when each request completes.
+- A concurrency setting below 1 no longer stalls the job queue; it is treated as 1.
+- Reading an array one index at a time now stops at an empty reply, and is limited to 100000 items.
+
+## [2.4.0]
+### Added
+- `discover_point` has a `Read Description` option (off by default) that adds `description` to each point; it is `""` when the object has none. This adds one read request per object.
+
 ## [2.3.2]
 ### Fixed
 - Requests no longer send the device's `maxApdu` as "Max APDU Length Accepted", which produced invalid headers and `Error device/other` on strict devices.

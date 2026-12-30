@@ -57,7 +57,7 @@ module.exports = {
         constructor(
             client, eventEmitter, msg, discoverMode, readMethod,
             maxConcurrentDeviceRead, maxConcurrentSinglePointRead, concurrentTaskDelay = 50,
-            name = 'discover point'
+            name = 'discover point', readDescription = false
         ) {
             super();
             this.client = client
@@ -70,6 +70,7 @@ module.exports = {
             this.maxConcurrentSinglePointRead = maxConcurrentSinglePointRead
             this.concurrentTaskDelay = concurrentTaskDelay
             this.name = name
+            this.readDescription = readDescription
         }
 
         async execute() {
@@ -192,7 +193,8 @@ module.exports = {
 
                         return await readPoints(
                             d, objectListFinal, discoverPointEvent, this.name, this.client, this.readMethod,
-                            this.maxConcurrentSinglePointRead, this.concurrentTaskDelay, getNextInvokeId
+                            this.maxConcurrentSinglePointRead, this.concurrentTaskDelay, getNextInvokeId,
+                            this.readDescription
                         );
                     } catch (error) {
                         this.eventEmitter.emit(EVENT_ERROR, errMsg(this.name, `Error reading ${d.deviceName} points`, error));
@@ -246,7 +248,7 @@ module.exports = {
 // ---------------------------------- functions ----------------------------------
 const readPoints = async (
     device, objects, eventEmitter, name, client, readMethod, maxConcurrentSinglePointRead,
-    concurrentTaskDelay, getNextInvokeId
+    concurrentTaskDelay, getNextInvokeId, readDescription
 ) => {
     const points = [];
 
@@ -272,11 +274,44 @@ const readPoints = async (
 
         // Process basic properties first
         result.forEach(i => {
-            const point = processPoint(i, device.deviceName);
+            const point = processPoint(i, device.deviceName, readDescription);
             points.push(point);
         });
 
-        // Second query - get STATE_TEXT for multistate objects only
+        // Second query - get DESCRIPTION if requested. It is optional and can be long, so it is read on its own:
+        // it cannot overflow a multiple read response or use up the failure limit of the basic properties
+        const descriptionReqArr = (readDescription ? objects : []).map(obj => ({
+            objectId: { type: obj.value.type, instance: obj.value.instance },
+            properties: [{ id: baEnum.PropertyIdentifier.DESCRIPTION }]
+        }));
+
+        try {
+            // single read, with a failure limit that objects without a description cannot reach
+            const descriptionResult = await smartReadProperty(
+                client, device, descriptionReqArr, 0, maxConcurrentSinglePointRead,
+                descriptionReqArr.length + 1, concurrentTaskDelay, getNextInvokeId
+            );
+
+            descriptionResult.forEach(descriptionData => {
+                const matchingPoint = points.find(point =>
+                    point.bacType === descriptionData.objectId.type &&
+                    point.bacInstance === descriptionData.objectId.instance
+                );
+
+                if (matchingPoint) {
+                    updatePointWithDescription(matchingPoint, descriptionData);
+                }
+            });
+        } catch (descriptionError) {
+            // Log the error but don't fail the entire operation
+            eventEmitter.emit(EVENT_ERROR, errMsg(
+                name,
+                'Warning: Failed to read DESCRIPTION properties',
+                descriptionError
+            ));
+        }
+
+        // Third query - get STATE_TEXT for multistate objects only
         const multistateObjects = objects.filter(obj => multiStateObjectTypes.includes(obj.value.type));
 
         if (multistateObjects.length > 0) {
@@ -317,7 +352,17 @@ const readPoints = async (
     return { device: device, points: points }
 };
 
-const updatePointWithStateText = (point, stateTextData) => {
+const updatePointWithDescription = (point, descriptionData) => {
+    const descriptionProp = descriptionData.values.find(prop => prop.id === baEnum.PropertyIdentifier.DESCRIPTION);
+    const description = descriptionProp?.value?.[0]?.value;
+
+    // an error response is not a string, keep the default
+    if (typeof description === 'string') {
+        point.description = description;
+    }
+};
+
+const updatePointWithStateText =(point, stateTextData) => {
     const stateTextProp = stateTextData.values.find(prop => prop.id === baEnum.PropertyIdentifier.STATE_TEXT);
     const states = stateTextProp?.value;
 
@@ -334,10 +379,11 @@ const updatePointWithStateText = (point, stateTextData) => {
     }
 };
 
-const processPoint = (i, deviceName) => {
+const processPoint = (i, deviceName, readDescription) => {
     const point = {
         deviceName,
         pointName: `UnknownObjectName:[${i.objectId.type}:${i.objectId.instance}]`,
+        ...(readDescription ? { description: '' } : {}),
         bacType: i.objectId.type,
         bacInstance: i.objectId.instance,
         bacProp: null,

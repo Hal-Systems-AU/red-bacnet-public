@@ -27,6 +27,7 @@ module.exports = function (RED) {
             this.maxConcurrentDeviceRead = +config.maxConcurrentDeviceRead
             this.maxConcurrentSinglePointRead = +config.maxConcurrentSinglePointRead
             this.concurrentTaskDelay = +config.concurrentTaskDelay
+            this.readDescription = config.readDescription === true // default false for backward compatibility
 
             // @ts-ignore
             this.jobId = generateUniqueJobId(this.id, 'discoverPoints');
@@ -55,7 +56,8 @@ module.exports = function (RED) {
                 const task = new DiscoverPointJob(
                     this.client, this.#eventEmitter, msg, this.discoverMode, this.readMethod,
                     this.maxConcurrentDeviceRead,
-                    this.maxConcurrentSinglePointRead, this.concurrentTaskDelay
+                    this.maxConcurrentSinglePointRead, this.concurrentTaskDelay,
+                    undefined, this.readDescription
                 );
 
                 this.job.addJob({

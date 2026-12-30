@@ -27,6 +27,7 @@ module.exports = {
     ERR_WRITE_POINT_INVALID_PRIORITY: 'Write point invalid priority',
     ERR_EMPTY_DATA: 'Empty data',
     ERR_WRITING_POINT: 'Error writing point',
+    ERR_NO_FREE_INVOKE_ID: 'No free BACnet invoke ID, reduce concurrent reads',
     ERR_GLOBAL_QUEUE_WORKER_ERROR: 'Global queue worker error',
 
     // job error

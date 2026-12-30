@@ -7,23 +7,15 @@ const bacnet = require('@root/ext/node-bacstack/dist/index.js')
 const baEnum = bacnet.enum;
 
 const { EVENT_ERROR, EVENT_OUTPUT } = require('@root/common/core/constant.js')
-const { concurrentTasks } = require('@root/common/core/concurrent.js')
+const { concurrentTasks, applyInvokeId } = require('@root/common/core/concurrent.js')
 const { getErrMsg } = require('@root/common/func.js')
 
 // ---------------------------------- helper functions ----------------------------------
-/**
- * Apply invoke ID to options if getNextInvokeId function is provided
- * @param {object} options - The options object to modify
- * @param {Function} [getNextInvokeId] - Optional function to get the next invoke ID
- */
-function applyInvokeId(options, getNextInvokeId) {
-    if (getNextInvokeId && typeof getNextInvokeId === 'function') {
-        options.invokeId = getNextInvokeId();
-    }
-}
-
 // Max APDU size this client advertises in requests (node-bacstack default OCTETS_1476)
 const MAX_CLIENT_APDU = 1476
+
+// Upper bound on array items read one index at a time, so a faulty device can't keep a read going forever
+const MAX_ARRAY_ITEMS = 100000
 
 // Devices whose read-multiple batching recently failed: key -> expiry timestamp (ms).
 // Avoids repeating a failed batch (and its timeout) on every poll across many devices.
@@ -126,7 +118,7 @@ module.exports = {
 
             return new Promise((resolve, reject) => {
                 const options = {};
-                applyInvokeId(options, getNextInvokeId);
+                const releaseInvokeId = applyInvokeId(options, getNextInvokeId);
 
                 client.readPropertyMultiple(
 
@@ -134,6 +126,7 @@ module.exports = {
                     reqArr,
                     options,
                     (err, value) => {
+                        releaseInvokeId();
                         if (err) return reject(err);
                         resolve(value);
                     }
@@ -154,12 +147,13 @@ module.exports = {
 
         // try using index read
         if (!healthy) {
-            for (let i = 0; ; i++) {
+            for (let i = 0; i <= MAX_ARRAY_ITEMS; i++) {
                 try {
                     const res = await readBatch(i);
                     const item = res?.values?.[0]?.values?.[0]?.value?.[0];
 
-                    if (item?.type === 105) break
+                    // an empty reply or an error value marks the end of the array
+                    if (item == null || item.type === 105) break
 
                     result.push(item);
                 } catch (err) {
@@ -484,7 +478,7 @@ module.exports = {
 
         return new Promise((resolve, reject) => {
             const options = {};
-            applyInvokeId(options, getNextInvokeId);
+            const releaseInvokeId = applyInvokeId(options, getNextInvokeId);
 
             client.readProperty(
                 addressSet,
@@ -492,6 +486,7 @@ module.exports = {
                 propertyId,
                 options,
                 (err, value) => {
+                    releaseInvokeId();
                     if (err)
                         reject(err);
                     else
@@ -532,7 +527,7 @@ module.exports = {
         async function readPropertyPart(index) {
             return new Promise((resolve, reject) => {
                 const options = { arrayIndex: index };
-                applyInvokeId(options, getNextInvokeId);
+                const releaseInvokeId = applyInvokeId(options, getNextInvokeId);
 
                 client.readProperty(
                     addressSet,
@@ -540,13 +535,14 @@ module.exports = {
                     propertyId,
                     options,
                     (err, value) => {
+                        releaseInvokeId();
                         if (err) {
                             if (index === 1)
                                 reject(err);
                             else // If it fails after reading some parts, resolve with what we have
                                 resolve(result);
                         } else {
-                            if (value.values[0].type === baEnum.ApplicationTags.NULL)
+                            if (value.values[0].type === baEnum.ApplicationTags.NULL || index > MAX_ARRAY_ITEMS)
                                 resolve(result);
                             else {
                                 result.push(...value.values);
@@ -595,13 +591,14 @@ module.exports = {
 
         return new Promise((resolve, reject) => {
             const options = {};
-            applyInvokeId(options, getNextInvokeId);
+            const releaseInvokeId = applyInvokeId(options, getNextInvokeId);
 
             client.readPropertyMultiple(
                 addressSet,
                 reqArr,
                 options,
                 (err, value) => {
+                    releaseInvokeId();
                     if (err)
                         reject(err);
                     else
@@ -646,7 +643,7 @@ module.exports = {
             if (priority !== null && priority !== undefined) {
                 options.priority = priority;
             }
-            applyInvokeId(options, getNextInvokeId);
+            const releaseInvokeId = applyInvokeId(options, getNextInvokeId);
 
             client.writeProperty(
                 addressSet,
@@ -655,6 +652,7 @@ module.exports = {
                 writeValue,
                 options,  // may be empty if no priority
                 (err) => {
+                    releaseInvokeId();
                     if (err) {
                         reject(err);
                     } else {

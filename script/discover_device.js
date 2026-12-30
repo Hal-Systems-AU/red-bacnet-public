@@ -23,7 +23,7 @@ const config = {
     apduTimeout: 6000,
     interface: '0.0.0.0',
     port: 47809,
-    broadcastAddress: '192.168.1.46:47808',
+    broadcastAddress: '192.168.1.255:47808',
     // broadcastAddress: '127.0.0.255:47809',
     // broadcastAddress: '10.10.0.255',
     // broadcastAddress: '10.2.110.255',

@@ -1,7 +1,7 @@
 'use strict';
 require('./_alias.js');
 
-const { EVENT_OUTPUT, EVENT_ERROR } = require('@root/common/core/constant.js');
+const { EVENT_OUTPUT, EVENT_ERROR, ERR_NO_FREE_INVOKE_ID } = require('@root/common/core/constant.js');
 const { delay } = require('@root/common/core/util.js');
 
 // ---------------------------------- type def ----------------------------------
@@ -9,8 +9,30 @@ const { delay } = require('@root/common/core/util.js');
  * @typedef {import('events').EventEmitter} EventEmitter
  */
 
+// ---------------------------------- constants ----------------------------------
+const MAX_INVOKE_ID = 255
+
+// ---------------------------------- helpers ----------------------------------
+// a limit below 1 would never start a task, and NaN would not limit at all
+const toConcurrencyLimit = (value) => value >= 1 ? Math.floor(value) : 1
+
 // ---------------------------------- export ----------------------------------
 module.exports = {
+    /**
+     * Sets options.invokeId from the generator, if one is given.
+     *
+     * @param {{invokeId?: number, arrayIndex?: number, priority?: number}} options - The request options to modify
+     * @param {Function} [getNextInvokeId] - Optional function to get the next invoke ID
+     * @returns {() => void} call once the request completes to free the invoke ID
+     */
+    applyInvokeId: function (options, getNextInvokeId) {
+        if (typeof getNextInvokeId !== 'function') return () => { };
+
+        const invokeId = getNextInvokeId();
+        options.invokeId = invokeId;
+        return () => getNextInvokeId['release']?.(invokeId);
+    },
+
     /**
      * Executes a list of tasks concurrently with a maximum concurrency limit.
      *
@@ -24,6 +46,7 @@ module.exports = {
     concurrentTasks: async function (
         eventEmitter, tasks, maxConcurrent, concurrentTaskDelay = 50
     ) {
+        const limit = toConcurrencyLimit(maxConcurrent);
         const executing = new Set();
         const results = [];
 
@@ -43,7 +66,7 @@ module.exports = {
 
             executing.add(promise);
 
-            if (executing.size >= maxConcurrent) {
+            if (executing.size >= limit) {
                 await Promise.race(executing);
             }
 
@@ -59,7 +82,8 @@ module.exports = {
      * Executes a list of tasks concurrently with IP address awareness.
      * Tasks targeting the same IP address will execute sequentially.
      * Tasks targeting different IP addresses can execute in parallel.
-     * Invoke IDs are automatically managed per-task to avoid collisions.
+     * Invoke IDs are unique among outstanding requests. Get them with applyInvokeId and release
+     * each one when its request completes.
      *
      * @param {EventEmitter} eventEmitter - The event emitter to emit events to.
      * @param {Array} tasks - The list of tasks to execute. Each task should have:
@@ -72,6 +96,7 @@ module.exports = {
     concurrentTasksWithNetworkAwareness: async function (
         eventEmitter, tasks, maxConcurrent, concurrentTaskDelay = 50
     ) {
+        const limit = toConcurrencyLimit(maxConcurrent);
         const executing = new Set();
         const results = [];
         const ipAddressInUse = new Set(); // Track which IPs are currently executing
@@ -105,14 +130,12 @@ module.exports = {
             const taskInvokeIds = new Set();
 
             // Create a task-scoped getNextInvokeId function that:
-            // 1. Finds the next available invoke ID (1-255)
-            // 2. Skips IDs already in use
-            // 3. Tracks the ID for later release
+            // 1. Finds the next free invoke ID (1-255), skipping IDs still in use
+            // 2. Holds it until release(id) is called, or the task ends
             const taskGetNextInvokeId = () => {
-                let attempts = 0;
-                while (attempts < 255) {
+                for (let attempts = 0; attempts < MAX_INVOKE_ID; attempts++) {
                     const candidateId = invokeIdCounter++;
-                    if (invokeIdCounter > 255) invokeIdCounter = 1;
+                    if (invokeIdCounter > MAX_INVOKE_ID) invokeIdCounter = 1;
 
                     // If this ID is not in use, claim it
                     if (!invokeIdsInUse.has(candidateId)) {
@@ -120,16 +143,16 @@ module.exports = {
                         taskInvokeIds.add(candidateId);
                         return candidateId;
                     }
-                    attempts++;
                 }
 
-                // Fallback: if all 255 IDs are exhausted (shouldn't happen with proper concurrency limits),
-                // just return the next ID anyway
-                const fallbackId = invokeIdCounter++;
-                if (invokeIdCounter > 255) invokeIdCounter = 1;
-                invokeIdsInUse.add(fallbackId);
-                taskInvokeIds.add(fallbackId);
-                return fallbackId;
+                // reusing an outstanding ID would hand one request's reply to another
+                throw new Error(ERR_NO_FREE_INVOKE_ID);
+            };
+
+            // call once the request has its reply or has timed out
+            taskGetNextInvokeId.release = (invokeId) => {
+                // ignore IDs this task doesn't hold, another task may have it by now
+                if (taskInvokeIds.delete(invokeId)) invokeIdsInUse.delete(invokeId);
             };
 
             const promise = task(taskGetNextInvokeId)
@@ -145,7 +168,7 @@ module.exports = {
                     executing.delete(promise);
                     // Release the IP address so waiting tasks can run
                     if (ipAddress) ipAddressInUse.delete(ipAddress);
-                    // Release all invoke IDs that were issued to this task
+                    // Release any invoke IDs this task didn't release itself
                     for (const invokeId of taskInvokeIds) {
                         invokeIdsInUse.delete(invokeId);
                     }
@@ -164,7 +187,7 @@ module.exports = {
          */
         const scheduleAvailable = async () => {
             let i = 0;
-            while (i < pending.length && executing.size < maxConcurrent) {
+            while (i < pending.length && executing.size < limit) {
                 const candidate = pending[i];
 
                 // Skip (leave in queue) if this IP is currently in use

@@ -34,6 +34,7 @@ const config = {
 }
 const bacnetPointsPath = path.join(testLibPath, testSimple ? 'bacnet_points_simple.json' : 'bacnet_points_full.json')
 const bacnetPoints = JSON.parse(fs.readFileSync(bacnetPointsPath, 'utf8'))
+    .map(point => ({ ...point, description: `${point.pointName} description` }))
 const binaryObjectTypes = [
     baEnum.ObjectType.BINARY_INPUT,
     baEnum.ObjectType.BINARY_OUTPUT,
@@ -88,7 +89,7 @@ describe(`${DiscoverPointJob.name} tests`, () => {
         const discoverPointJob = new DiscoverPointJob(
             client, eventEmitter, msg,
             0, 1,
-            1, 50, 0,
+            1, 50, 0, 'discover point', true,
         );
 
         await discoverPointJob.execute();
@@ -126,7 +127,7 @@ describe(`${DiscoverPointJob.name} tests`, () => {
         const discoverPointJob = new DiscoverPointJob(
             client, eventEmitter, msg,
             0, 1,
-            1, 50, 0,
+            1, 50, 0, 'discover point', true,
         );
 
         await discoverPointJob.execute();
@@ -167,7 +168,7 @@ describe(`${DiscoverPointJob.name} tests`, () => {
         const discoverPointJob = new DiscoverPointJob(
             client, eventEmitter, msg,
             0, 1,
-            1, 50, 0,
+            1, 50, 0, 'discover point', true,
         );
 
         await discoverPointJob.execute();
@@ -198,7 +199,7 @@ describe(`${DiscoverPointJob.name} tests`, () => {
         const discoverPointJob = new DiscoverPointJob(
             client, eventEmitter, msg,
             0, 1,
-            1, 50, 0,
+            1, 50, 0, 'discover point', true,
         );
 
         await discoverPointJob.execute();
@@ -232,7 +233,7 @@ describe(`${DiscoverPointJob.name} tests`, () => {
         const discoverPointJob = new DiscoverPointJob(
             client, eventEmitter, msg,
             0, 1,
-            1, 50, 0,
+            1, 50, 0, 'discover point', true,
         );
 
         await discoverPointJob.execute();
@@ -291,7 +292,7 @@ describe(`${DiscoverPointJob.name} tests`, () => {
         const discoverPointJob = new DiscoverPointJob(
             client, eventEmitter, msg,
             1, 1,
-            1, 50, 0,
+            1, 50, 0, 'discover point', true,
         );
 
         await discoverPointJob.execute();
@@ -362,7 +363,7 @@ describe(`${DiscoverPointJob.name} tests`, () => {
         const discoverPointJob = new DiscoverPointJob(
             client, eventEmitter, msg,
             1, 0,
-            50, 50, 0,
+            50, 50, 0, 'discover point', true,
         );
 
         await discoverPointJob.execute();
@@ -421,7 +422,7 @@ describe(`${DiscoverPointJob.name} tests`, () => {
         const discoverPointJob = new DiscoverPointJob(
             client, eventEmitter, msg,
             1, 1,
-            maxConcurrentDeviceRead, 50, 0,
+            maxConcurrentDeviceRead, 50, 0, 'discover point', true,
         );
 
         await discoverPointJob.execute();
@@ -466,6 +467,34 @@ describe(`${DiscoverPointJob.name} tests`, () => {
         });
 
         expect(compareObj(result, expected, ['priority', 'deviceName'])).toBe(true);
+    }, 10000);
+
+    test('description is not read by default', async () => {
+        result = null
+
+        const devices = [{
+            "deviceName": serverConfig.deviceName,
+            "deviceId": serverConfig.deviceId,
+            "network": null,
+            "ipAddress": "127.0.0.1:47809",
+            "macAddress": null,
+            "segmentation": serverConfig.segmentation,
+            "maxApdu": serverConfig.maxApdu,
+            "vendorId": serverConfig.vendorId,
+        }]
+
+        const discoverPointJob = new DiscoverPointJob(
+            client, eventEmitter, { devices },
+            1, 1,
+            1, 50, 0,
+        );
+
+        await discoverPointJob.execute();
+
+        // @ts-ignore
+        expect(result.length).toEqual(bacnetPoints.length);
+        // @ts-ignore
+        expect(result.some(point => 'description' in point)).toBe(false);
     }, 10000);
 
     // ---------------------------------- events ----------------------------------

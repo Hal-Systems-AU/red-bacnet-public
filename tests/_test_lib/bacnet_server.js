@@ -132,6 +132,7 @@ async function main() {
     send('Starting BACnet server...')
     initDataStore(bacnetPoints)
     initScheduleStore()
+    initPriorityStore()
 
     const server = new bacnet.Client({
         deviceId: serverConfig.deviceId,
@@ -341,6 +342,33 @@ function initScheduleStore() {
     })
 }
 
+/**
+ * Adds commandable objects with priority arrays (instances outside the object list).
+ *  1:900 - answers the whole array in one request (priority 10 and 16 commanded)
+ *  5:900 - array size at index 0, so the client has to read slot by slot (priority 8 commanded)
+ *  2:900 - no commands
+ *  1:901 - priority array without a relinquish default
+ */
+function initPriorityStore() {
+    const slots = (commands) => Array.from({ length: 16 }, (_, i) =>
+        commands[i + 1] ?? { value: null, type: appTag.NULL }
+    )
+    const add = (objectType, priorityArray, value, valueType) => {
+        dataStore[`${objectType}:900`] = {
+            [id.PRIORITY_ARRAY]: priorityArray,
+            [id.RELINQUISH_DEFAULT]: [{ value, type: valueType }],
+        }
+    }
+
+    add(objType.ANALOG_OUTPUT, slots({
+        10: { value: 62.5, type: appTag.REAL },
+        16: { value: 65.5, type: appTag.REAL },
+    }), 20.5, appTag.REAL)
+    add(objType.BINARY_VALUE, arrayProp(slots({ 8: { value: 1, type: appTag.ENUMERATED } })), 0, appTag.ENUMERATED)
+    add(objType.ANALOG_VALUE, slots({}), 0, appTag.REAL)
+    dataStore[`${objType.ANALOG_OUTPUT}:901`] = { [id.PRIORITY_ARRAY]: slots({}) }
+}
+
 function initDataStore(data) {
     const objectList = []
 
@@ -353,6 +381,7 @@ function initDataStore(data) {
                 value: i.pointName, type: type.COMMAND,
                 // enconding: baEnum.CharacterStringEncoding.UTF_8
             }],
+            [id.DESCRIPTION]: [{ value: `${i.pointName} description`, type: type.COMMAND }],
             [id.OBJECT_TYPE]: [{ value: i.bacType, type: type.EVENT_ENROLLMENT }],
             [id.PRESENT_VALUE]: [{ value: i.value, type: i.valueType }],
         };

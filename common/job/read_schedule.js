@@ -13,7 +13,7 @@ const { EVENT_OUTPUT, EVENT_UPDATE_STATUS, EVENT_ERROR } = require('@root/common
 const { readPropertyReturnArr } = require('@root/common/bacnet.js')
 const { EG_BACNET_DEVICES, EG_BACNET_POINTS } = require('@root/common/example')
 const { errMsg, getErrMsg } = require('@root/common/func.js')
-const { concurrentTasksWithNetworkAwareness } = require('@root/common/core/concurrent.js')
+const { concurrentTasksWithNetworkAwareness, applyInvokeId } = require('@root/common/core/concurrent.js')
 const {
     ERR_GENERIC, ERR_SCHEMA_VALIDATION, ERR_INVALID_DATA_TYPE, ERR_DUPLICATED_DEVICE_NAME,
     ERR_POINT_NOT_ATTACHED_TO_DEVICE
@@ -235,14 +235,18 @@ const readSingleProperty = async (
         /** @type {{invokeId?: number, arrayIndex?: number}} */
         const options = { ...extraOptions };
         // use the shared invoke id generator so concurrent device reads don't collide
-        if (typeof getNextInvokeId === 'function') options.invokeId = getNextInvokeId();
+        const releaseInvokeId = applyInvokeId(options, getNextInvokeId);
 
         client.readProperty(
             getAddressSet(device),
             objectId,
             propertyId,
             options,
-            (err, value) => err ? reject(err) : resolve(value)
+            (err, value) => {
+                releaseInvokeId();
+                if (err) reject(err);
+                else resolve(value);
+            }
         );
     });
     return res?.values ?? [];

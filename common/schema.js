@@ -38,6 +38,7 @@ module.exports = {
     bacnetPointSchema: Joi.object({
         deviceName: Joi.string().allow('').default(''),
         pointName: Joi.string().allow('').default(''),
+        description: Joi.string().allow(''),
         bacType: Joi.number().required(),
         bacInstance: Joi.number().required(),
         bacProp: Joi.number().required(),
